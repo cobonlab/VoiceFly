@@ -33,6 +33,9 @@ Completion means that each advertised scheme has working typing, learning, dicta
 
 ## Reliability and recovery
 
+- [x] Preserve pending letters before direct keyboard symbols and verify address entry in a native macOS text view.
+- [ ] Check address entry, editing and the return to Chinese in browser and chat fields.
+
 - [ ] Resolve or reproduce outstanding space and arrow-key reports in real applications.
 - [ ] Show actionable microphone, model, service, and permissions errors.
 - [ ] Validate cancel, application switching, cursor movement, sleep/wake, and Bluetooth device changes.

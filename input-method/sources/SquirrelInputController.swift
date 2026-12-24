@@ -71,6 +71,8 @@ final class SquirrelInputController: IMKInputController {
   private var selRange: NSRange = .empty
   private var caretPos: Int = 0
   private var lastModifiers: NSEvent.ModifierFlags = .init()
+  private var symbolInput = VoiceFlySymbolInput()
+  private var hasSelectedPrefix = false
   private var shiftUsedForDirectSymbol = false
   private var asciiModeBeforeDirectSymbolShift = false
   private var session: RimeSessionId = 0
@@ -134,11 +136,14 @@ final class SquirrelInputController: IMKInputController {
     if IsSecureEventInputEnabled() {
       cancelVoiceArm()
       if voiceActive { cancelVoiceInput(reason: "secure input") }
-      cancelPhraseLearningState()
+      resetTypingContext()
       return false
     }
     let modifiers = event.modifierFlags
     let changes = lastModifiers.symmetricDifference(modifiers)
+    if !modifiers.intersection([.command, .option, .control]).isEmpty || changes.contains(.capsLock) {
+      symbolInput = VoiceFlySymbolInput()
+    }
 
     // Return true to consume the key event; return false to pass it to the client app.
     var handled = false
@@ -177,7 +182,7 @@ final class SquirrelInputController: IMKInputController {
     Self.activeController = self
     if let app = client?.bundleIdentifier(), currentApp != app {
       if chaiziMode { exitChaiziMode() }
-      cancelPhraseLearningState()
+      resetTypingContext()
       currentApp = app
       updateAppOptions()
     }
@@ -329,28 +334,42 @@ final class SquirrelInputController: IMKInputController {
       // Do not refresh marked text or query its caret rectangle on every
       // arrow/repeat: some remote text clients change their editing state in
       // response, even though Rime declined the key.
-      let hasComposition = rimeAPI.get_input(session).map {
-        !String(cString: $0).isEmpty
-      } ?? false
+      let rawInput = rimeAPI.get_input(session).map(String.init(cString:)) ?? ""
+      let hasComposition = !rawInput.isEmpty
       if !hasComposition && !chaiziMode &&
           ([UInt16(123), 124].contains(event.keyCode) ||
            (isPlainSpaceEvent && event.isARepeat)) {
+        symbolInput = VoiceFlySymbolInput()
         phraseLearningJournal.reset()
         recentPhraseCommit.invalidate()
         break
       }
 
-      // Printable symbols already present on the physical keyboard must never
-      // enter Rime's punctuator.  In particular, a real Shift+2 event carries
-      // both the resolved "@" character and a Shift modifier; letting Rime see
-      // that event can still open a punctuation candidate menu depending on
-      // the session's saved options.  Commit the current Chinese composition,
-      // then insert the resolved ASCII symbol directly through IMK.
+      if let anchor = symbolInput.anchor {
+        if hasComposition || !stillTypingAfter(anchor) {
+          symbolInput = VoiceFlySymbolInput()
+        } else if symbolInput.passToHost(event.characters, backspace: Self.isPhysicalBackspace(event)) {
+          preserveModeForShift(event)
+          break
+        }
+      }
+
+      // Replace marked letters and the symbol in one insert. Explicitly
+      // selected Chinese segments still belong to the normal Rime path.
       if let symbol = directKeyboardSymbol(from: event) {
+        let wasChaizi = chaiziMode
         if chaiziMode { exitChaiziMode() }
-        if modifiers.contains(.shift), !shiftUsedForDirectSymbol {
-          asciiModeBeforeDirectSymbolShift = rimeAPI.get_option(session, "ascii_mode")
-          shiftUsedForDirectSymbol = true
+        preserveModeForShift(event)
+        if !wasChaizi, let literal = symbolInput.begin(
+          symbol: symbol, rawInput: rawInput,
+          hasSelectedPrefix: hasComposition && hasSelectedPrefix,
+          previous: visiblePrefixBeforeCaret(maxUTF16Length: 1)?.last
+        ) {
+          if hasComposition { rimeAPI.clear_composition(session) }
+          phraseLearningJournal.reset()
+          commit(string: literal)
+          handled = true
+          break
         }
         if let rawInput = rimeAPI.get_input(session), !String(cString: rawInput).isEmpty {
           phraseCommitInputHint = String(cString: rawInput)
@@ -362,7 +381,7 @@ final class SquirrelInputController: IMKInputController {
           phraseCommitInputHint = nil
         }
         phraseLearningJournal.reset()
-        commit(string: symbol)
+        commit(string: String(symbol))
         handled = true
         break
       }
@@ -396,6 +415,9 @@ final class SquirrelInputController: IMKInputController {
               recentPhraseCommit.invalidate()
             }
             handled = processKey(rimeKeycode, modifiers: rimeModifiers)
+            if handled && hadComposition && (isUnmodifiedSpace || char.isNumber) {
+              hasSelectedPrefix = true
+            }
             rimeUpdate()
             phraseCommitInputHint = nil
             updatePhraseLearningJournalAfterKey(
@@ -448,6 +470,7 @@ final class SquirrelInputController: IMKInputController {
     phraseCommitInputHint = rimeAPI.get_input(session).map(String.init(cString:))
     let success = rimeAPI.select_candidate_on_current_page(session, index)
     if success {
+      hasSelectedPrefix = true
       rimeUpdate()
     }
     phraseCommitInputHint = nil
@@ -492,7 +515,7 @@ final class SquirrelInputController: IMKInputController {
     self.client ?= sender as? IMKTextInput
     Self.activeController = self
     if chaiziMode { exitChaiziMode() }
-    cancelPhraseLearningState()
+    resetTypingContext()
     var keyboardLayout = NSApp.squirrelAppDelegate.config?.getString("keyboard_layout") ?? ""
     if keyboardLayout == "last" || keyboardLayout == "" {
       keyboardLayout = ""
@@ -591,7 +614,7 @@ final class SquirrelInputController: IMKInputController {
     }
     hidePalettes()
     commitComposition(sender)
-    cancelPhraseLearningState()
+    resetTypingContext()
     deployLearnedPhrasesIfSafe()
     if Self.activeController === self {
       Self.activeController = nil
@@ -703,21 +726,31 @@ private extension SquirrelInputController {
     )
   }
 
-  func directKeyboardSymbol(from event: NSEvent) -> String? {
-    guard productSettings.directSymbols else { return nil }
-    let shortcutModifiers = event.modifierFlags.intersection([.command, .control, .option])
-    guard shortcutModifiers.isEmpty,
-          let text = event.characters,
-          text.unicodeScalars.count == 1,
-          let scalar = text.unicodeScalars.first,
-          scalar.value >= 0x21,
-          scalar.value <= 0x7e else { return nil }
+  func preserveModeForShift(_ event: NSEvent) {
+    if event.modifierFlags.contains(.shift), !shiftUsedForDirectSymbol {
+      asciiModeBeforeDirectSymbolShift = rimeAPI.get_option(session, "ascii_mode")
+      shiftUsedForDirectSymbol = true
+    }
+  }
 
-    let value = scalar.value
-    let isDigit = value >= 0x30 && value <= 0x39
-    let isUppercase = value >= 0x41 && value <= 0x5a
-    let isLowercase = value >= 0x61 && value <= 0x7a
-    return (isDigit || isUppercase || isLowercase) ? nil : text
+  // A mouse click can move the caret without generating any key event.
+  // Check only the original connector when the host exposes surrounding text.
+  func stillTypingAfter(_ anchor: VoiceFlySymbolInput.Anchor) -> Bool {
+    let length = anchor.length
+    guard let client else { return false }
+    let selection = client.selectedRange()
+    guard selection.location != NSNotFound else { return true }
+    guard selection.length == 0 else { return false }
+    guard selection.location > length else { return false }
+    let range = NSRange(location: selection.location - length - 1, length: 1)
+    guard let text = client.attributedSubstring(from: range)?.string, !text.isEmpty else { return true }
+    return text == String(anchor.symbol)
+  }
+
+  func directKeyboardSymbol(from event: NSEvent) -> Character? {
+    guard productSettings.directSymbols,
+          event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return nil }
+    return VoiceFlySymbolInput.directSymbol(event.characters)
   }
 
   func armVoiceInput(_ sender: Any!) {
@@ -753,7 +786,7 @@ private extension SquirrelInputController {
     // chaizi active here lets a later Rime commit be captured as a component
     // and can strand the `~` marker when voice startup fails.
     if chaiziMode { exitChaiziMode() }
-    cancelPhraseLearningState()
+    resetTypingContext()
     cancelVoiceArm()
     if session != 0, rimeAPI.get_input(session) != nil {
       commitComposition(client)
@@ -984,7 +1017,7 @@ private extension SquirrelInputController {
       if text.isEmpty {
         self.clearVoiceMarkedText()
       } else {
-        self.cancelPhraseLearningState()
+        self.resetTypingContext()
         // Always finish the marked-text phase before insertText. This also
         // makes final-only results reliable in Electron/WebView editors.
         let length = text.utf16.count
@@ -1113,7 +1146,9 @@ private extension SquirrelInputController {
       : phraseSpaceGesture.settle())
   }
 
-  private func cancelPhraseLearningState() {
+  private func resetTypingContext() {
+    symbolInput = VoiceFlySymbolInput()
+    hasSelectedPrefix = false
     pendingPhraseLearningSpaceTimer?.invalidate()
     pendingPhraseLearningSpaceTimer = nil
     cancelPhraseLengthSelection(clearLearningContext: false)
@@ -1747,7 +1782,7 @@ private extension SquirrelInputController {
 
   func createSession() {
     if chaiziMode { exitChaiziMode() }
-    cancelPhraseLearningState()
+    resetTypingContext()
     let app = client?.bundleIdentifier() ?? {
       SquirrelInputController.unknownAppCnt &+= 1
       return "UnknownApp\(SquirrelInputController.unknownAppCnt)"
@@ -1786,7 +1821,7 @@ private extension SquirrelInputController {
   }
 
   func destroySession() {
-    cancelPhraseLearningState()
+    resetTypingContext()
     if session != 0 {
       _ = rimeAPI.destroy_session(session)
       session = 0
@@ -1901,6 +1936,9 @@ private extension SquirrelInputController {
 
     var ctx = RimeContext_stdbool.rimeStructInit()
     if rimeAPI.get_context(session, &ctx) {
+      // A capital in liMing also splits the preedit, without a user selection.
+      // Only a deliberate partial candidate choice protects a converted prefix.
+      if ctx.composition.sel_start == 0 { hasSelectedPrefix = false }
       let preedit = ctx.composition.preedit.map({ String(cString: $0) }) ?? ""
 
       let start = String.Index(preedit.utf8.index(preedit.utf8.startIndex, offsetBy: Int(ctx.composition.sel_start)), within: preedit) ?? preedit.startIndex
@@ -2012,6 +2050,7 @@ private extension SquirrelInputController {
     }
 
     client.insertText(string, replacementRange: .empty)
+    hasSelectedPrefix = false
     preedit = ""
     caretPos = 0
     selRange = NSRange(location: 0, length: 0)
@@ -2057,6 +2096,7 @@ private extension SquirrelInputController {
     guard let enableASCII = notification.object as? Bool else { return }
     guard session != 0 && rimeAPI.find_session(session) else { return }
 
+    symbolInput = VoiceFlySymbolInput()
     rimeAPI.set_option(session, "ascii_mode", enableASCII)
     rimeUpdate()
   }

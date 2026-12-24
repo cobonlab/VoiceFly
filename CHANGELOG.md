@@ -1,5 +1,11 @@
 # Voice Fly changelog
 
+## 0.2.0-preview.6 — 2026-12-24
+
+Keyboard build 29 preserves unconfirmed letters before all 32 direct keyboard symbols. Address connectors let you continue typing email addresses, URLs and paths in Chinese mode. Space returns to Chinese input. For Chinese text, select a candidate before typing punctuation.
+
+This release retains settings build 24 and speech service build 23 from the verified preview.5 installer. See the [release notes](docs/releases/0.2.0-preview.6.md) for examples and test coverage.
+
 ## 0.2.0-preview.5 — 2026-10-14
 
 Automatic recovery for stalled recording finalization and microphone shutdown. Speech service build 23; installer receipt 0.2.0.28; keyboard frontend remains build 27.

@@ -63,3 +63,15 @@ After a confirmed Control-held dictation failure, native sampling located a work
 Local verification: 180 focused service/audio/text tests passed; 153 portable tests ran (152 passed, one skipped); 63 Swift tests passed. The packaged diagnostic passed five model hashes, generated-silence inference, 24 normalization and seven synthetic phonetic cases. An isolated launchd test simulated a non-returning operation: exit 75 was followed by a new process reporting readiness. No microphone or production observers were used in the fault injection. After the guarded service-only replacement, the installed binary matched the tested bundle, signatures passed, the input controller remained connected and the maintainer confirmed two consecutive actual Control dictations worked. The old service is recoverable from the private local backup.
 
 Public preview.5 is packaged from reviewed resources, not the installed application or private backup. Native audio faults can recur; the guard bounds supported waits and requests recovery rather than promising fault-free hardware. An unfinished timed-out utterance can require repetition. Wider device/host and independent full-install checks remain pending.
+
+## December 24, 2026 — email entry in Chinese mode
+
+With direct symbols enabled, local frontend build 28 inserts unconfirmed letters and `@` together. Domain letters, digits, dots and hyphens go to the text field until a separator or navigation ends the address. A standalone `@` still permits Chinese mentions. Selecting a Chinese candidate or typing a separator that commits it before `@` leaves that text in place. Use English mode for names where a digit or punctuation would otherwise commit a candidate.
+
+All 68 Swift tests passed. A local macOS text view running the installed input method in Flypy mode verified two alphabetic accounts, a numeric account, Backspace in the domain, Chinese composition after Space and a standalone mention. Browser and messaging fields remain unverified.
+
+## December 24, 2026 — direct keyboard symbols and web addresses
+
+Local frontend build 29 extends build 28 to all 32 printable ASCII keyboard symbols. With direct symbols enabled, typing a symbol commits pending letters literally. To accept a Chinese candidate before punctuation, select it first. Address connectors such as a dot, slash or @ keep the following letters literal. Space, navigation or deleting the first connector ends this behavior. Text already committed by number keys or explicit selection stays in place.
+
+All 72 Swift tests passed. The installed frontend passed 45 checks in a native macOS text view, including each symbol after pending letters, two web addresses, three emails, Backspace, standalone mentions, and resuming Chinese after Space. Browser-specific fields remain unverified.

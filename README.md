@@ -6,26 +6,23 @@
 
 Voice Fly grew from daily use and sustained development with Codex. It combines Squirrel/Rime typing with local streaming speech recognition, so a user can type, hold Control to dictate, see text while speaking, and release to commit. Explicitly saved personal terms can inform both typing and speech.
 
-**Status: 0.2.0-preview.5 — complete installer preview.** A downloadable package now includes the input method, native settings, Python speech runtime and verified local model. It targets **M-series Macs running macOS 26.4+**; Intel and earlier macOS are not supported by this bundle. The installer uses local ad-hoc signing, without a paid Apple Developer ID or Apple notarization. An independent first-install trial is still pending.
+**Status: 0.2.0-preview.6 — complete installer preview.** A downloadable package now includes the input method, native settings, Python speech runtime and verified local model. It targets **M-series Macs running macOS 26.4+**; Intel and earlier macOS are not supported by this bundle. The installer uses local ad-hoc signing, without a paid Apple Developer ID or Apple notarization. An independent first-install trial is still pending.
 
 ## Download and install
 
-[Download the complete Apple Silicon installer](https://github.com/cobonlab/VoiceFly/releases/download/v0.2.0-preview.5/VoiceFly-0.2.0-preview.5-arm64.pkg) · [Release and checksums](https://github.com/cobonlab/VoiceFly/releases/tag/v0.2.0-preview.5) · [Installation steps / 安装说明](docs/INSTALL.md)
+[Download the complete Apple Silicon installer](https://github.com/cobonlab/VoiceFly/releases/download/v0.2.0-preview.6/VoiceFly-0.2.0-preview.6-arm64.pkg) · [Release and checksums](https://github.com/cobonlab/VoiceFly/releases/tag/v0.2.0-preview.6) · [Installation steps / 安装说明](docs/INSTALL.md)
 
 You do not need Python, Homebrew, a separate Squirrel installation, an OpenAI API key or an Apple developer membership. macOS may block this non-notarized preview: after trying to open it, check **System Settings → Privacy & Security → Open Anyway**. If updating an existing Voice Fly installation, finish dictation/typing and switch to ABC first. Save your work and log out/in manually after full installation; the installer will not log you out. Approve Voice Fly as an input method and allow Voice Fly Service to use the microphone.
 
-## New in this preview
+## Type email addresses and URLs in Chinese mode
 
-- Automatically recover the speech service if recording finalization or microphone shutdown stalls.
-- Deliver finalized text before microphone cleanup, while keeping the service busy until the device is released.
-- Record only the recovery stage and timing, without dictation content.
-- Retain preview.4's held-Space and cursor fixes, settings, six typing schemes and complete public model/runtime.
+With direct keyboard symbols enabled, typing `li@` keeps the letters you typed. The same applies to all 32 printable ASCII symbols. You can finish an address such as `li+work@example.com` or `www.example.com/docs` and press Space to resume Chinese input.
 
-Local checks passed: 180 focused service/audio/text tests, 153 portable tests (152 passed, one skipped), and 63 Swift tests. An isolated launchd fault test proved process exit/restart with a new PID; packaged model and text diagnostics passed. Native CoreAudio faults can still occur; the new protection bounds the wait and requests service recovery. The held-Space learning design still permits a single-Space delay up to 0.55 seconds.
+**For Chinese punctuation, select the Chinese candidate first.** If you type a comma or an exclamation point while letters are still pending, Voice Fly keeps those letters. Text already confirmed by a selection stays in place. A standalone `@` still lets you type a Chinese name.
+
+Keyboard build 29 retains the speech recovery in preview.5. See the [release notes](docs/releases/0.2.0-preview.6.md) for tests and limitations.
 
 <img src="docs/images/voicefly-menu-badge.png" width="220" alt="Voice Fly's approved white badge with dark microphone and wind lines on a dark background">
-
-The maintainer previously confirmed frontend build 26's native badge, Chinese typing and Control dictation on macOS 26.6.2 Apple Silicon without logout. The preceding installer was checked after extraction using temporary profiles and restricted processes; this maintenance release repeats package integrity and offline speech checks. Those checks do not replace an independent first installation and real microphone/host check. See the [release notes](docs/releases/0.2.0-preview.5.md).
 
 ## Why this project exists
 

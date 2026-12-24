@@ -1,6 +1,65 @@
 import Foundation
 import Darwin
 
+/// All direct symbols preserve pending letters. Only connectors keep the
+/// following word literal. Track the first connector, never the typed text.
+struct VoiceFlySymbolInput {
+  struct Anchor {
+    let symbol: Character
+    var length = 0
+  }
+  private(set) var anchor: Anchor?
+
+  private static func isAlphanumeric(_ c: Character) -> Bool {
+    c.isASCII && (c.isLetter || c.isNumber)
+  }
+
+  static func directSymbol(_ text: String?) -> Character? {
+    guard let text, text.utf8.count == 1, let c = text.first,
+          let value = c.asciiValue, (0x21...0x7e).contains(value),
+          !isAlphanumeric(c) else { return nil }
+    return c
+  }
+
+  private static let connectors = Set(".@_+-:/\\#%&=~")
+
+  mutating func begin(
+    symbol: Character, rawInput: String, hasSelectedPrefix: Bool,
+    previous: @autoclosure () -> Character?
+  ) -> String? {
+    anchor = nil
+    guard !hasSelectedPrefix else { return nil }
+    if rawInput.isEmpty {
+      // A numeric account or pasted hostname may already be in the field.
+      guard Self.connectors.contains(symbol), let c = previous(), Self.isAlphanumeric(c)
+      else { return nil }
+    } else {
+      guard rawInput.contains(where: Self.isAlphanumeric),
+            rawInput.allSatisfy({ Self.isAlphanumeric($0) || "._+-".contains($0) })
+      else { return nil }
+    }
+    if Self.connectors.contains(symbol) { anchor = Anchor(symbol: symbol) }
+    return rawInput + String(symbol)
+  }
+
+  mutating func passToHost(_ characters: String?, backspace: Bool) -> Bool {
+    guard var current = anchor else { return false }
+    if backspace {
+      current.length -= 1
+      anchor = current.length < 0 ? nil : current
+      return true
+    }
+    guard let characters, characters.utf8.count == 1, let c = characters.first,
+          Self.isAlphanumeric(c) || Self.connectors.contains(c) || c == "?" else {
+      anchor = nil
+      return false
+    }
+    current.length += 1
+    anchor = current
+    return true
+  }
+}
+
 enum VoiceFlyVoiceTiming {
   static let armDelay: TimeInterval = 0.1
   static let holdMonitorInterval: TimeInterval = 0.05
